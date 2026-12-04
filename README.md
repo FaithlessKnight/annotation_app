@@ -88,4 +88,5 @@ python -m unittest discover -s annotation_app -p "test_*.py" -v
 还通过浏览器验证了矩形、关键点、多边形绘制、顶点调整、选择、撤销重做、切图保存、复核、标签批处理和质检交互。
 
 产品结构与下一阶段设计见 [DESIGN.md](DESIGN.md)。
-演示图[preview/preview1.png](preview1.png)、[preview/preview2.png](preview2.png)、[preview/preview3.png](preview3.png)、[preview/preview4.png](preview4.png)
+
+演示图[preview1.png](preview/preview1.png)、[preview2.png](preview/preview2.png)、[preview3.png](preview/preview3.png)、[preview4.png](preview/preview4.png)
