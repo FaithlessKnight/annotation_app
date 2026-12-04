@@ -10,6 +10,7 @@ import math
 import mimetypes
 import re
 import shutil
+import socket
 import threading
 import uuid
 import zipfile
@@ -21,13 +22,14 @@ from urllib.parse import parse_qs, quote, urlsplit
 from xml.sax.saxutils import escape
 
 APP = Path(__file__).resolve().parent
-REPO = APP.parent
+SCRIPTS = APP / 'scripts'
+SAMPLES = APP / 'samples'
 IMAGE_EXTS = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif'}
 SHAPES = {'rectangle': 2, 'polygon': 3, 'point': 1, 'circle': 2, 'line': 2, 'linestrip': 2}
 
 
 def load_script(name, filename):
-    spec = importlib.util.spec_from_file_location(name, REPO / filename)
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / filename)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -89,19 +91,61 @@ class Workspace:
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
 
-    def folder(self, project):
+    def folder(self, project, include_deleted=False):
         if not re.fullmatch(r'[a-f0-9]{32}', str(project)):
             raise ValueError('项目编号无效')
         folder = self.root / project
+        if folder.resolve().parent != self.root:
+            raise ValueError('项目路径超出工作区范围')
         if not (folder / 'project.json').exists():
             raise FileNotFoundError('项目不存在')
+        if not include_deleted and read_json(folder / 'project.json').get('deleted_at'):
+            raise FileNotFoundError('数据集已删除，可在回收站恢复')
         return folder
 
     def project(self, project):
         return read_json(self.folder(project) / 'project.json')
 
     def projects(self):
-        return sorted([read_json(p) for p in self.root.glob('*/project.json')], key=lambda p: p['created'], reverse=True)
+        return sorted([p for p in self.all_projects() if not p.get('deleted_at')], key=lambda p: p['created'], reverse=True)
+
+    def all_projects(self):
+        return [read_json(p) for p in self.root.glob('*/project.json') if p.parent.resolve().parent == self.root]
+
+    def deleted_projects(self):
+        return sorted([p for p in self.all_projects() if p.get('deleted_at')], key=lambda p: p['deleted_at'], reverse=True)
+
+    def delete_project(self, project):
+        folder = self.folder(project)
+        meta = read_json(folder / 'project.json')
+        meta['deleted_at'] = datetime.now().isoformat(timespec='seconds')
+        self.event(meta, '数据集移入回收站')
+        write_json(folder / 'project.json', meta)
+        return {'id': project, 'name': meta['name'], 'deleted_at': meta['deleted_at']}
+
+    def restore_project(self, project):
+        folder = self.folder(project, include_deleted=True)
+        meta = read_json(folder / 'project.json')
+        if not meta.pop('deleted_at', None):
+            raise ValueError('该数据集不在回收站中')
+        self.event(meta, '从回收站恢复数据集')
+        write_json(folder / 'project.json', meta)
+        return meta
+
+    def purge_project(self, project, confirmed=False):
+        if confirmed is not True:
+            raise ValueError('请先确认彻底删除；删除后无法恢复')
+        folder = self.folder(project, include_deleted=True)
+        meta = read_json(folder / 'project.json')
+        if not meta.get('deleted_at'):
+            raise ValueError('只能彻底删除回收站中的数据集，请先移入回收站')
+        # Check the final absolute directory before recursive removal. A dataset
+        # must be a real, direct child of the configured workspace, not a link.
+        resolved = folder.resolve()
+        if resolved != self.root / project or resolved.parent != self.root or folder.is_symlink() or (hasattr(folder, 'is_junction') and folder.is_junction()):
+            raise ValueError('项目路径无效，无法彻底删除')
+        shutil.rmtree(resolved)
+        return {'id': project, 'name': meta['name'], 'purged': True}
 
     def create(self, name):
         project = {'id': uuid.uuid4().hex, 'name': str(name).strip()[:100] or '未命名数据集',
@@ -373,6 +417,18 @@ class Workspace:
         return memory.getvalue()
 
 
+class LocalHTTPServer(ThreadingHTTPServer):
+    # Python's HTTPServer enables address reuse; on Windows it can let two
+    # servers accept requests on the same port after an application is moved.
+    allow_reuse_address = False
+    allow_reuse_port = False
+
+    def server_bind(self):
+        if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'Annota/1.0'
 
@@ -425,15 +481,17 @@ class Handler(BaseHTTPRequestHandler):
         ws = self.server.workspace
         if method == 'GET':
             if url.path == '/api/samples':
-                sample_dir = REPO / 'ImgTurnUp' / 'images' / 'images0403'
+                sample_dir = SAMPLES
                 return self.send([{'name': p.name, 'url': '/api/sample?name=' + quote(p.name)} for p in sorted(sample_dir.glob('*.jpg'))])
             if url.path == '/api/sample':
-                path = safe_path(REPO / 'ImgTurnUp' / 'images' / 'images0403', query['name'])
+                path = safe_path(SAMPLES, query['name'])
                 if path.suffix.lower() != '.jpg':
                     raise ValueError('无效示例图片')
                 return self.send(path.read_bytes(), 'image/jpeg')
             if url.path == '/api/projects':
                 return self.send(ws.projects())
+            if url.path == '/api/trash':
+                return self.send(ws.deleted_projects())
             if url.path == '/api/project':
                 return self.send(ws.project(query['project']))
             if url.path == '/api/annotation':
@@ -460,6 +518,12 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(raw)
         if url.path == '/api/projects':
             return self.send(ws.create(body.get('name', '')))
+        if url.path == '/api/projects/delete':
+            return self.send(ws.delete_project(body['project']))
+        if url.path == '/api/projects/restore':
+            return self.send(ws.restore_project(body['project']))
+        if url.path == '/api/projects/purge':
+            return self.send(ws.purge_project(body['project'], body.get('confirmed', False)))
         if url.path == '/api/index':
             return self.send(ws.index(body['project'], body['dimensions']))
         if url.path == '/api/save':
@@ -476,7 +540,7 @@ def main():
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--data', type=Path, default=APP / 'data')
     args = parser.parse_args()
-    server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
+    server = LocalHTTPServer(('127.0.0.1', args.port), Handler)
     server.workspace = Workspace(args.data)
     print(f'Annota ready: http://127.0.0.1:{args.port}', flush=True)
     print(f'Working copies: {args.data.resolve()}', flush=True)

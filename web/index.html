@@ -5,6 +5,7 @@
   <title>Annota · 图像标注工作台</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233b6956'/%3E%3Cpath d='M17 45 29 17h7l12 28h-9l-3-8H27l-3 8zm13-15h4l-2-7z' fill='white'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/dataset-management.css">
 </head>
 <body>
   <aside class="rail">
@@ -59,7 +60,7 @@
         </div>
         <div class="bottom-caption"><span><i></i>你的数据，留在你的设备上</span><span>LabelMe 原生兼容 <span class="separator">·</span> 为专注的标注工作而设计</span></div>
       </section>
-      <section id="view-dataset" class="view page-view"><div class="page-heading"><div><span class="eyebrow">DATA LIBRARY</span><h2>每一个数据集，都井井有条。</h2><p>查看项目进度，回到上次的工作。</p></div><button class="button primary" id="new-project"><span data-icon="plus"></span>新建数据集</button></div><div id="dataset-stats" class="stats-grid"></div><div id="project-list" class="project-grid"></div></section>
+      <section id="view-dataset" class="view page-view"><div class="page-heading"><div><span class="eyebrow">DATA LIBRARY</span><h2>每一个数据集，都井井有条。</h2><p>查看项目进度，回到上次的工作。</p></div><div class="header-actions"><button class="button" id="open-trash"><span data-icon="trash"></span>回收站</button><button class="button primary" id="new-project"><span data-icon="plus"></span>新建数据集</button></div></div><div id="dataset-stats" class="stats-grid"></div><div id="project-list" class="project-grid"></div></section>
       <section id="view-tools" class="view page-view"><div class="page-heading"><div><span class="eyebrow">YOUR SCRIPTS, CONNECTED</span><h2>熟悉的脚本，更顺手的工作流。</h2><p>把重复的操作交给工具，把注意力留给图像。</p></div><span class="soft-tag">基于现有 Python 脚本库</span></div><div class="tools-grid">
         <article class="tool-card"><span class="card-icon" data-icon="tag"></span><span class="soft-tag">已接入</span><h3>批量修改标签</h3><p>统一命名、修正错别字，或将多个类别合并为一个类别。执行前预览影响范围，修改前自动备份。</p><div class="field-row"><label>原标签<select id="rename-old"></select></label><span>→</span><label>新标签<input id="rename-new" placeholder="输入新名称" maxlength="100"></label></div><button class="button full" id="rename-preview">预览修改范围 <span>→</span></button><div id="rename-result" class="inline-result" hidden></div></article>
         <article class="tool-card"><span class="card-icon" data-icon="shield"></span><span class="soft-tag">已接入</span><h3>标注质量检查</h3><p>查找空标注、坐标越界、零面积对象和同名多实例。用文件哈希检查内容完全相同的图像。</p><div class="mini-list"><span><i></i>问题定位到具体图片</span><span><i></i>多实例标签仅提示核实</span><span><i></i>原始数据与工作副本分离</span></div><button class="button full" id="run-quality">检查当前数据集 <span>→</span></button></article>

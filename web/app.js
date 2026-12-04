@@ -151,9 +151,68 @@ function stat(label,value,unit='') {return `<div class="stat-card"><span>${label
 async function renderDatasets() {
   state.projects=await api('projects');const records=state.projects.flatMap(p=>p.images);
   $('#dataset-stats').innerHTML=stat('数据集',state.projects.length,'个')+stat('图像总数',records.length,'张')+stat('标注对象',records.reduce((n,r)=>n+r.count,0),'个')+stat('已完成复核',records.filter(r=>r.status==='reviewed').length,'张');
-  $('#project-list').innerHTML=state.projects.map(p=>{const reviewed=p.images.filter(r=>r.status==='reviewed').length;return `<button class="project-card" data-id="${p.id}"><div class="project-cover">${p.images.length?p.images.slice(0,3).map(r=>`<img loading="lazy" src="${imageURL(r,p)}" alt="">`).join(''):'<span data-icon="folder"></span>'}</div><div class="project-detail"><h3>${esc(p.name)}</h3><p>${p.images.length} 张图像 · ${reviewed} 张已复核 · ${p.created.slice(0,10)}</p><div class="progress-track"><i style="width:${reviewed/Math.max(1,p.images.length)*100}%"></i></div></div></button>`;}).join('')||'<div class="loading-text">还没有数据集，导入图片开始吧。</div>';
-  paintIcons($('#project-list'));$$('.project-card').forEach(el=>el.onclick=run(async()=>loadProject(await api('project?project='+el.dataset.id))));
+  $('#project-list').innerHTML=state.projects.map(p=>{const reviewed=p.images.filter(r=>r.status==='reviewed').length;return `<article class="project-card"><button class="project-open" data-id="${p.id}" aria-label="打开数据集 ${esc(p.name)}"><div class="project-cover">${p.images.length?p.images.slice(0,3).map(r=>`<img loading="lazy" src="${imageURL(r,p)}" alt="">`).join(''):'<span data-icon="folder"></span>'}</div><div class="project-detail"><h3>${esc(p.name)}</h3><p>${p.images.length} 张图像 · ${reviewed} 张已复核 · ${p.created.slice(0,10)}</p><div class="progress-track"><i style="width:${reviewed/Math.max(1,p.images.length)*100}%"></i></div></div></button><div class="project-card-actions"><span>${p.id===state.project?.id?'当前数据集':'本地数据集'}</span><button class="text-button project-delete" data-id="${p.id}" aria-label="删除数据集 ${esc(p.name)}"><span data-icon="trash"></span>删除</button></div></article>`;}).join('')||'<div class="loading-text">还没有数据集，导入图片开始吧。</div>';
+  paintIcons($('#project-list'));$$('.project-open').forEach(el=>el.onclick=run(async()=>loadProject(await api('project?project='+el.dataset.id))));
+  $$('.project-delete').forEach(el=>el.onclick=run(()=>confirmDeleteProject(el.dataset.id)));
 }
+
+function clearCurrentProject() {
+  Object.assign(state,{project:null,record:null,doc:null,img:null,selected:-1,label:'目标',custom:[],filter:'all',query:'',dirty:false,history:[],future:[],draft:[],hover:null,drag:null,space:false,quality:null,scale:1,ox:0,oy:0,hidden:false});
+  $('#project-name').textContent='图像标注工作台';$('#total-count').textContent='0';$('#progress-text').textContent='0 / 0 已复核';$('#progress-fill').style.width='0%';
+  $('#search').value='';$('#file-name').textContent='尚未选择图像';$('#image-counter').textContent='开始你的第一个项目';$('#dimensions').textContent='—';
+  $('#review-tip').textContent='空图也可复核，作为负样本保留';$('#coordinates').textContent='X — · Y —';$('#empty-state').hidden=false;
+  $('#toggle-shapes').classList.remove('active');$$('#image-filters button').forEach(b=>b.classList.toggle('active',b.dataset.filter==='all'));
+  $('#quality-stats').innerHTML='';$('#quality-results').innerHTML='<div class="table-empty">选择数据集后开始检查</div>';$('#import-warnings').textContent='';
+  renderImageList();renderLabels();renderObjects();renderRenameOptions();setTool('select');savingUI('就绪 · 文件仅保存在本机');draw();
+}
+
+async function confirmDeleteProject(id) {
+  if(state.busy)return;
+  const project=state.projects.find(p=>p.id===id);if(!project)return;
+  if(state.project?.id===id){
+    if(state.draft.length)throw Error('请先完成或取消当前多边形');
+    await save();
+  }
+  modal('删除这个数据集？',`<p class="modal-copy">即将移入回收站：</p><div class="delete-project-summary"><strong>${esc(project.name)}</strong><span>${project.images.length} 张图片 · ${project.images.reduce((n,r)=>n+r.count,0)} 个标注对象</span></div><p class="modal-notice">删除后将从数据集列表移除，可随时在“回收站”恢复。导入前的源文件不受影响。</p>`, '<button type="button" class="button" id="delete-project-cancel">取消</button><button type="button" class="button danger" id="delete-project-confirm"><span data-icon="trash"></span>移入回收站</button>', 'MANAGE DATASET');
+  on('#delete-project-cancel','click',()=>$('#modal').close());
+  on('#delete-project-confirm','click',async()=>{
+    if(state.busy)return;
+    state.busy=true;$('#delete-project-confirm').disabled=true;$('#modal-close').disabled=true;$('#delete-project-cancel').disabled=true;
+    try{
+      await api('projects/delete',{project:id});
+      if(state.project?.id===id)clearCurrentProject();
+      $('#modal').close();await renderDatasets();toast('数据集已移入回收站，可随时恢复');
+    }finally{state.busy=false;$('#modal-close').disabled=false;$('#delete-project-confirm').disabled=false;$('#delete-project-cancel').disabled=false;}
+  });
+}
+
+async function openTrash() {
+  if(state.busy)return;
+  const projects=await api('trash');
+  modal('数据集回收站',`<p class="modal-copy">可恢复图片、标注、备份和复核状态；彻底删除会释放应用内的文件占用，且无法恢复。</p><div class="trash-list">${projects.length?projects.map(p=>`<div class="trash-row"><div><strong>${esc(p.name)}</strong><span>${p.images.length} 张图片 · 删除于 ${esc(p.deleted_at.replace('T',' '))}</span></div><div class="trash-row-actions"><button type="button" class="button trash-restore" data-id="${p.id}" aria-label="恢复数据集 ${esc(p.name)}">恢复</button><button type="button" class="button danger trash-purge" data-id="${p.id}" aria-label="彻底删除数据集 ${esc(p.name)}">彻底删除</button></div></div>`).join(''):'<div class="table-empty">回收站是空的</div>'}</div>`, '', 'RECYCLE BIN');
+  $$('.trash-restore').forEach(button=>button.onclick=run(async()=>{
+    if(state.busy)return;state.busy=true;button.disabled=true;$('#modal-close').disabled=true;
+    try{await api('projects/restore',{project:button.dataset.id});await renderDatasets();state.busy=false;await openTrash();toast('数据集已恢复');}
+    finally{state.busy=false;button.disabled=false;$('#modal-close').disabled=false;}
+  }));
+  $$('.trash-purge').forEach(button=>button.onclick=run(()=>confirmPurgeProject(projects.find(p=>p.id===button.dataset.id))));
+}
+
+function confirmPurgeProject(project) {
+  if(state.busy||!project)return;
+  modal('彻底删除这个数据集？',`<p class="modal-copy">即将永久删除以下数据集在应用中保存的全部文件：</p><div class="delete-project-summary"><strong>${esc(project.name)}</strong><span>${project.images.length} 张图片 · ${project.images.reduce((n,r)=>n+r.count,0)} 个标注对象</span></div><p class="purge-warning">图片副本、标注、历史备份和项目记录都会从磁盘删除，操作无法撤销，回收站也无法恢复。</p><p class="modal-copy">导入前的源文件不受影响。</p>`, '<button type="button" class="button" id="purge-cancel">取消</button><button type="button" class="button danger" id="purge-confirm"><span data-icon="trash"></span>确认彻底删除</button>', 'PERMANENT DELETE');
+  on('#purge-cancel','click',openTrash);
+  on('#purge-confirm','click',async()=>{
+    if(state.busy)return;
+    state.busy=true;$('#purge-confirm').disabled=true;$('#purge-cancel').disabled=true;$('#modal-close').disabled=true;
+    try{
+      await api('projects/purge',{project:project.id,confirmed:true});
+      if(state.project?.id===project.id)clearCurrentProject();
+      await renderDatasets();state.busy=false;await openTrash();toast('数据集已彻底删除，磁盘文件已移除');
+    }finally{state.busy=false;$('#modal-close').disabled=false;const confirm=$('#purge-confirm'),cancel=$('#purge-cancel');if(confirm)confirm.disabled=false;if(cancel)cancel.disabled=false;}
+  });
+}
+on('#open-trash','click',openTrash);
 function renderRenameOptions() {
   const previous=$('#rename-old').value;$('#rename-old').innerHTML=labels().map(l=>`<option>${esc(l)}</option>`).join('');if(labels().includes(previous))$('#rename-old').value=previous;$('#rename-result').hidden=true;
 }

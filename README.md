@@ -1,6 +1,6 @@
 # Annota · 本地图像标注工作台
 
-一个基于当前脚本库实现的桌面浏览器应用。把「导入图片 → 标注 → 统一标签 → 检查 → 导出」串在一个界面里。界面使用中文，采用低饱和绿色和三栏画布布局。
+一个基于本人在图像标注工作中编写的脚本集合中实现的桌面浏览器应用。把「导入图片 → 标注 → 统一标签 → 检查 → 导出」串在一个界面里。界面使用中文，采用低饱和绿色和三栏画布布局。
 
 ## 启动
 
@@ -88,3 +88,4 @@ python -m unittest discover -s annotation_app -p "test_*.py" -v
 还通过浏览器验证了矩形、关键点、多边形绘制、顶点调整、选择、撤销重做、切图保存、复核、标签批处理和质检交互。
 
 产品结构与下一阶段设计见 [DESIGN.md](DESIGN.md)。
+演示图[preview/preview1.png](preview1.png)、[preview/preview2.png](preview2.png)、[preview/preview3.png](preview3.png)、[preview/preview4.png](preview4.png)

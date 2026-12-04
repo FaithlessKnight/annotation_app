@@ -9,7 +9,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from server import Handler, ThreadingHTTPServer, Workspace, safe_path
+from server import Handler, LocalHTTPServer, Workspace, safe_path
 
 
 def document(shapes=None):
@@ -135,8 +135,84 @@ class WorkspaceTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(self.ws.export(p['id'], 'labelme', '选择我'))) as z:
             self.assertEqual(json.loads(z.read('export_report.json'))['images'], 1)
 
+    def test_delete_and_restore_preserve_images_annotations_and_backups(self):
+        p = self.imported([rectangle()])
+        other = self.ws.create('保留的数据集')
+        image = p['images'][0]['id']
+        doc = self.ws.annotation(p['id'], image)['document']
+        self.ws.save(p['id'], image, doc, 0, True)
+        folder = self.ws.folder(p['id'])
+        original_files = {f.relative_to(folder): f.read_bytes() for f in folder.rglob('*') if f.is_file() and f.name != 'project.json'}
+        result = self.ws.delete_project(p['id'])
+        self.assertEqual(result['id'], p['id'])
+        self.assertEqual([r['id'] for r in self.ws.projects()], [other['id']])
+        self.assertEqual(self.ws.deleted_projects()[0]['id'], p['id'])
+        reopened = Workspace(self.temp.name)
+        with self.assertRaises(FileNotFoundError):
+            reopened.project(p['id'])
+        with self.assertRaises(FileNotFoundError):
+            reopened.save(p['id'], image, doc, 1)
+        restored = reopened.restore_project(p['id'])
+        self.assertNotIn('deleted_at', restored)
+        self.assertEqual(restored['images'][0]['status'], 'reviewed')
+        self.assertEqual(restored['images'][0]['revision'], 1)
+        self.assertEqual(reopened.deleted_projects(), [])
+        self.assertEqual(len(reopened.projects()), 2)
+        self.assertEqual(original_files, {f.relative_to(folder): f.read_bytes() for f in folder.rglob('*') if f.is_file() and f.name != 'project.json'})
+
+    def test_delete_last_empty_project_and_reject_invalid_operations(self):
+        for invalid in ('../outside', '/absolute', 'g'*32, ''):
+            with self.assertRaises(ValueError):
+                self.ws.delete_project(invalid)
+            with self.assertRaises(ValueError):
+                self.ws.restore_project(invalid)
+        with self.assertRaises(ValueError):
+            self.ws.restore_project(self.p['id'])
+        with self.assertRaises(FileNotFoundError):
+            self.ws.delete_project('f'*32)
+        self.ws.delete_project(self.p['id'])
+        self.assertEqual(self.ws.projects(), [])
+        with self.assertRaises(FileNotFoundError):
+            self.ws.delete_project(self.p['id'])
+        self.assertEqual(self.ws.restore_project(self.p['id'])['images'], [])
+
+    def test_purge_removes_only_confirmed_trashed_project_files(self):
+        source = Path(self.temp.name) / 'original-source.jpg'
+        source.write_bytes(b'keep the original source image')
+        p = self.imported([rectangle()])
+        image = p['images'][0]['id']
+        self.ws.save(p['id'], image, self.ws.annotation(p['id'], image)['document'], 0, True)
+        folder = self.ws.folder(p['id']).resolve()
+        other = self.ws.create('不能删除的其他项目')
+        other_meta = (self.ws.folder(other['id']) / 'project.json').read_bytes()
+        self.assertTrue(any((folder / 'backups').rglob('*.json')))
+        self.ws.delete_project(p['id'])
+        result = self.ws.purge_project(p['id'], True)
+        self.assertEqual(result, {'id': p['id'], 'name': p['name'], 'purged': True})
+        self.assertFalse(folder.exists())
+        self.assertEqual(self.ws.deleted_projects(), [])
+        self.assertEqual(source.read_bytes(), b'keep the original source image')
+        self.assertEqual((self.ws.folder(other['id']) / 'project.json').read_bytes(), other_meta)
+        with self.assertRaises(FileNotFoundError):
+            self.ws.restore_project(p['id'])
+        with self.assertRaises(FileNotFoundError):
+            self.ws.purge_project(p['id'], True)
+
+    def test_purge_requires_trash_confirmation_and_valid_project_id(self):
+        with self.assertRaisesRegex(ValueError, '只能彻底删除回收站'):
+            self.ws.purge_project(self.p['id'], True)
+        self.ws.delete_project(self.p['id'])
+        for unconfirmed in (False, None, 1, 'true'):
+            with self.assertRaisesRegex(ValueError, '请先确认'):
+                self.ws.purge_project(self.p['id'], unconfirmed)
+        for invalid in ('../outside', '/absolute', '', 'f'*33):
+            with self.assertRaises(ValueError):
+                self.ws.purge_project(invalid, True)
+        self.assertTrue((self.ws.root / self.p['id']).exists())
+        self.assertEqual(self.ws.restore_project(self.p['id'])['id'], self.p['id'])
+
     def test_http_import_save_export_and_cross_site_rejection(self):
-        httpd = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        httpd = LocalHTTPServer(('127.0.0.1', 0), Handler)
         httpd.workspace = self.ws
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
@@ -149,6 +225,8 @@ class WorkspaceTests(unittest.TestCase):
             return urllib.request.urlopen(req)
         try:
             self.assertEqual(request('/').status, 200)
+            with self.assertRaises(OSError):
+                LocalHTTPServer(('127.0.0.1', httpd.server_port), Handler)
             created = json.load(request('/api/projects', {'name': 'HTTP 项目'}))
             image_request = urllib.request.Request(base+f'/api/upload?project={created["id"]}&path=test.jpg', b'image', {'Content-Type': 'application/octet-stream'})
             self.assertEqual(urllib.request.urlopen(image_request).status, 200)
@@ -162,6 +240,30 @@ class WorkspaceTests(unittest.TestCase):
                 request('/api/projects', {'name': '恶意来源'}, 'https://other.example')
             self.assertEqual(ctx.exception.code, 403)
             ctx.exception.close()
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                request('/api/projects/delete', {'project': p['id']}, 'https://other.example')
+            self.assertEqual(ctx.exception.code, 403)
+            ctx.exception.close()
+            self.assertEqual(json.load(request('/api/projects/delete', {'project': p['id']}))['id'], p['id'])
+            self.assertFalse(any(row['id'] == p['id'] for row in json.load(request('/api/projects'))))
+            self.assertEqual(json.load(request('/api/trash'))[0]['id'], p['id'])
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                request(f'/api/project?project={p["id"]}')
+            self.assertEqual(ctx.exception.code, 404)
+            ctx.exception.close()
+            restored = json.load(request('/api/projects/restore', {'project': p['id']}))
+            self.assertEqual(restored['images'][0]['count'], 1)
+            self.assertEqual(json.load(request('/api/trash')), [])
+            request('/api/projects/delete', {'project': p['id']}).close()
+            for body, origin, expected in (({'project': p['id'], 'confirmed': True}, 'https://other.example', 403), ({'project': p['id']}, None, 400)):
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    request('/api/projects/purge', body, origin)
+                self.assertEqual(ctx.exception.code, expected)
+                ctx.exception.close()
+            purged = json.load(request('/api/projects/purge', {'project': p['id'], 'confirmed': True}))
+            self.assertTrue(purged['purged'])
+            self.assertEqual(json.load(request('/api/trash')), [])
+            self.assertFalse((self.ws.root / p['id']).exists())
         finally:
             httpd.shutdown()
             httpd.server_close()
