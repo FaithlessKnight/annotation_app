@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Annota · 图像标注工作台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233b6956'/%3E%3Cpath d='M17 45 29 17h7l12 28h-9l-3-8H27l-3 8zm13-15h4l-2-7z' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <aside class="rail">
+    <a class="brand" href="/" aria-label="Annota 首页"><svg viewBox="0 0 36 36"><path d="M7 27 15 8h6l8 19h-6l-2-5h-7l-2 5zm9-10h4l-2-6z" fill="currentColor"/></svg></a>
+    <div class="rail-nav">
+      <button class="nav active" data-view="workbench" title="标注工作台"><span data-icon="focus"></span><span>标注</span></button>
+      <button class="nav" data-view="dataset" title="数据集"><span data-icon="grid"></span><span>数据</span></button>
+      <button class="nav" data-view="tools" title="批处理工具"><span data-icon="sliders"></span><span>工具</span></button>
+      <button class="nav" data-view="quality" title="质量检查"><span data-icon="shield"></span><span>质检</span></button>
+    </div>
+    <button class="rail-help" id="help" title="快捷键与使用帮助"><span data-icon="help"></span></button>
+    <div class="avatar" title="本地工作空间">L</div>
+  </aside>
+  <div class="shell">
+    <header>
+      <div class="workspace-title"><span class="eyebrow">LOCAL WORKSPACE</span><div class="project-heading"><h1 id="project-name">图像标注工作台</h1><span class="local-badge"><i></i>本地项目</span></div></div>
+      <div class="header-actions"><button class="button" id="import"><span data-icon="folder"></span>导入数据集</button><button class="button primary" id="export"><span data-icon="download"></span>导出标注</button></div>
+    </header>
+    <main>
+      <section id="view-workbench" class="view active">
+        <div class="workbench-bar"><div class="section-title"><span class="section-dot"></span>标注工作台 <span class="separator">/</span><span class="muted" id="image-counter">开始你的第一个项目</span></div><div class="review-progress"><span id="progress-text">0 / 0 已复核</span><div class="progress-track"><i id="progress-fill"></i></div></div></div>
+        <div class="editor-grid">
+          <aside class="image-panel panel">
+            <div class="panel-heading"><h2>图像列表 <span class="count" id="total-count">0</span></h2><button class="icon-button" id="refresh" title="刷新项目"><span data-icon="refresh"></span></button></div>
+            <div class="search"><span data-icon="search"></span><input id="search" placeholder="搜索文件名或标签…" aria-label="搜索图片"></div>
+            <div class="filter-tabs" id="image-filters"><button class="active" data-filter="all">全部</button><button data-filter="pending">待标注</button><button data-filter="annotated">待复核</button><button data-filter="reviewed">已复核</button></div>
+            <div id="image-list" class="image-list"></div>
+            <div class="image-panel-footer"><span data-icon="keyboard"></span><span><kbd>A</kbd> / <kbd>D</kbd> 切换图像</span></div>
+          </aside>
+          <section class="canvas-panel panel">
+            <div class="canvas-heading"><div class="file-heading"><span data-icon="image"></span><strong id="file-name">尚未选择图像</strong><span id="dirty-indicator"></span></div><span class="small muted" id="dimensions">—</span></div>
+            <div class="canvas-tools">
+              <div class="tool-group" id="drawing-tools"><button class="tool active" data-tool="select" title="选择 / 移动顶点 (V)"><span data-icon="cursor"></span></button><button class="tool" data-tool="rectangle" title="矩形框 (R)"><span data-icon="rectangle"></span></button><button class="tool" data-tool="polygon" title="多边形 (P)"><span data-icon="polygon"></span></button><button class="tool" data-tool="point" title="关键点 (K)"><span data-icon="point"></span></button><button class="tool" data-tool="pan" title="平移 (H / 按住空格)"><span data-icon="hand"></span></button></div>
+              <div class="tool-group"><button class="tool" id="undo" title="撤销 (Ctrl+Z)"><span data-icon="undo"></span></button><button class="tool" id="redo" title="重做 (Ctrl+Y)"><span data-icon="redo"></span></button><span class="tool-divider"></span><button class="tool" id="toggle-shapes" title="显示 / 隐藏标注"><span data-icon="eye"></span></button><button class="tool" id="fit" title="适应画布 (F)"><span data-icon="expand"></span></button></div>
+            </div>
+            <div class="canvas-area" id="canvas-area">
+              <canvas id="canvas" aria-label="图像标注画布"></canvas>
+              <div class="empty-state" id="empty-state"><div class="empty-art"><span data-icon="focus"></span></div><span class="eyebrow">A LITTLE MORE FOCUS.</span><h2>让每一张图像，都有清晰的定义。</h2><p>导入图像和 LabelMe JSON，<br>从数据整理到精细标注，在这里完成。</p><button class="button primary" id="empty-import"><span data-icon="plus"></span>导入我的数据集</button><button class="text-button" id="demo">用库里的手掌图片试一试 <span>↗</span></button></div>
+              <div class="canvas-hint" id="canvas-hint" hidden></div>
+              <div class="zoom-controls"><button id="zoom-out" aria-label="缩小">−</button><span id="zoom-value">100%</span><button id="zoom-in" aria-label="放大">+</button></div>
+              <div class="canvas-coordinate" id="coordinates">X — · Y —</div>
+            </div>
+            <div class="canvas-footer"><span><i class="status-dot" id="save-dot"></i><span id="save-status">就绪 · 文件仅保存在本机</span></span><button class="text-button" id="save">保存 <kbd>Ctrl S</kbd></button></div>
+          </section>
+          <aside class="annotation-panel panel">
+            <div class="panel-heading"><h2>标注属性</h2><span class="small muted" id="shape-count">0 个对象</span></div>
+            <div class="label-section"><div class="subheading">标签类别 <button class="icon-button" id="add-label" title="添加标签"><span data-icon="plus"></span></button></div><div id="labels" class="labels"></div><div class="label-tip">先选择类别，再在图像上绘制</div></div>
+            <div class="objects-section"><div class="subheading">对象列表 <span class="muted small" id="object-total">0</span></div><div id="objects" class="objects"></div></div>
+            <div id="object-properties" class="object-properties" hidden><label>选中对象的标签<select id="object-label"></select></label><button class="button danger" id="delete-shape"><span data-icon="trash"></span>删除对象 <kbd>Del</kbd></button></div>
+            <div class="review-section"><div class="review-note"><span data-icon="check-circle"></span><div><strong>标注完成后，再看一眼</strong><p>核对类别、边界和遗漏目标</p></div></div><button class="button primary full" id="review"><span data-icon="check"></span>完成复核并下一张 <span>→</span></button><p class="small muted" id="review-tip">空图也可复核，作为负样本保留</p></div>
+          </aside>
+        </div>
+        <div class="bottom-caption"><span><i></i>你的数据，留在你的设备上</span><span>LabelMe 原生兼容 <span class="separator">·</span> 为专注的标注工作而设计</span></div>
+      </section>
+      <section id="view-dataset" class="view page-view"><div class="page-heading"><div><span class="eyebrow">DATA LIBRARY</span><h2>每一个数据集，都井井有条。</h2><p>查看项目进度，回到上次的工作。</p></div><button class="button primary" id="new-project"><span data-icon="plus"></span>新建数据集</button></div><div id="dataset-stats" class="stats-grid"></div><div id="project-list" class="project-grid"></div></section>
+      <section id="view-tools" class="view page-view"><div class="page-heading"><div><span class="eyebrow">YOUR SCRIPTS, CONNECTED</span><h2>熟悉的脚本，更顺手的工作流。</h2><p>把重复的操作交给工具，把注意力留给图像。</p></div><span class="soft-tag">基于现有 Python 脚本库</span></div><div class="tools-grid">
+        <article class="tool-card"><span class="card-icon" data-icon="tag"></span><span class="soft-tag">已接入</span><h3>批量修改标签</h3><p>统一命名、修正错别字，或将多个类别合并为一个类别。执行前预览影响范围，修改前自动备份。</p><div class="field-row"><label>原标签<select id="rename-old"></select></label><span>→</span><label>新标签<input id="rename-new" placeholder="输入新名称" maxlength="100"></label></div><button class="button full" id="rename-preview">预览修改范围 <span>→</span></button><div id="rename-result" class="inline-result" hidden></div></article>
+        <article class="tool-card"><span class="card-icon" data-icon="shield"></span><span class="soft-tag">已接入</span><h3>标注质量检查</h3><p>查找空标注、坐标越界、零面积对象和同名多实例。用文件哈希检查内容完全相同的图像。</p><div class="mini-list"><span><i></i>问题定位到具体图片</span><span><i></i>多实例标签仅提示核实</span><span><i></i>原始数据与工作副本分离</span></div><button class="button full" id="run-quality">检查当前数据集 <span>→</span></button></article>
+        <article class="tool-card"><span class="card-icon" data-icon="arrows"></span><span class="soft-tag">已接入</span><h3>格式转换与标签筛选</h3><p>保留 LabelMe 原始结构，或导出 YOLO 检测框、Label Studio 任务。按标签筛选时同步打包图片。</p><div class="format-chips"><span>LabelMe JSON</span><span>YOLO TXT</span><span>Label Studio</span></div><button class="button full" id="tools-export">配置导出 <span>→</span></button></article>
+      </div><div class="roadmap"><div><span class="eyebrow">NEXT IN YOUR WORKFLOW</span><h3>为下一步预留的位置</h3><p>这些能力已存在于脚本库，计划在后续版本接入；当前请通过原脚本使用。</p></div><div class="roadmap-items"><span>视频抽帧 <small>视频转图片.py</small></span><span>相似图分组 <small>相似度分类.py</small></span><span>手掌朝向转正 <small>ImgTurnUp</small></span><span>清晰度分类 <small>清晰度分类.py</small></span></div></div></section>
+      <section id="view-quality" class="view page-view"><div class="page-heading"><div><span class="eyebrow">QUALITY MATTERS</span><h2>好的数据，值得多一次确认。</h2><p>先处理问题，再放心交付。</p></div><div class="header-actions"><button class="button" id="download-report"><span data-icon="download"></span>下载报告</button><button class="button primary" id="quality-refresh"><span data-icon="refresh"></span>重新检查</button></div></div><div id="quality-stats" class="stats-grid"></div><div class="quality-table panel"><div class="panel-heading"><h2>检查结果</h2><span class="small muted">点击记录，返回图片修正</span></div><div id="quality-results"><div class="table-empty">选择数据集后开始检查</div></div></div><div id="import-warnings"></div></section>
+    </main>
+  </div>
+  <dialog id="modal"><form id="modal-form"><div class="modal-heading"><div><span class="eyebrow" id="modal-eyebrow">WORKSPACE</span><h2 id="modal-title"></h2></div><button type="button" class="icon-button" id="modal-close" aria-label="关闭"><span data-icon="close"></span></button></div><div id="modal-content"></div><div class="modal-actions" id="modal-actions"></div></form></dialog>
+  <input type="file" id="folder-input" webkitdirectory multiple hidden><input type="file" id="files-input" accept=".jpg,.jpeg,.png,.webp,.bmp,.gif,.json" multiple hidden>
+  <div id="toast" role="status" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>
